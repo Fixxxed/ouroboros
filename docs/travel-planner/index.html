@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Travel Route Planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0f172a; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
+
+header { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 16px 24px; border-bottom: 1px solid #334155; display: flex; align-items: center; gap: 12px; }
+header h1 { font-size: 20px; font-weight: 600; }
+header h1 span { color: #38bdf8; }
+header .subtitle { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+
+.main { display: flex; flex: 1; overflow: hidden; }
+
+/* Sidebar */
+.sidebar { width: 380px; min-width: 380px; background: #1e293b; border-right: 1px solid #334155; display: flex; flex-direction: column; overflow: hidden; }
+.sidebar-content { flex: 1; overflow-y: auto; padding: 16px; }
+.sidebar-content::-webkit-scrollbar { width: 6px; }
+.sidebar-content::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+
+.section { margin-bottom: 20px; }
+.section-title { font-size: 13px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+.section-title .icon { font-size: 16px; }
+
+label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 6px; }
+input[type="number"], input[type="text"], select {
+  width: 100%; padding: 10px 12px; background: #0f172a; border: 1px solid #334155;
+  border-radius: 8px; color: #e2e8f0; font-size: 14px; outline: none; transition: border-color 0.2s;
+}
+input:focus, select:focus { border-color: #38bdf8; }
+input::placeholder { color: #64748b; }
+
+.days-row { display: flex; gap: 10px; align-items: end; }
+.days-row > div:first-child { flex: 1; }
+
+/* Places */
+.place-input-wrap { position: relative; }
+.places-list { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.place-tag {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+  font-size: 13px; animation: slideIn 0.2s ease;
+}
+@keyframes slideIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+.place-tag .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.place-tag .name { flex: 1; }
+.place-tag .remove { cursor: pointer; color: #64748b; font-size: 18px; line-height: 1; padding: 0 2px; }
+.place-tag .remove:hover { color: #f87171; }
+
+.suggestions {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 100;
+  background: #1e293b; border: 1px solid #334155; border-radius: 8px;
+  margin-top: 4px; max-height: 200px; overflow-y: auto; display: none;
+}
+.suggestions.show { display: block; }
+.suggestion-item {
+  padding: 10px 12px; cursor: pointer; font-size: 13px;
+  border-bottom: 1px solid #1e293b; transition: background 0.15s;
+}
+.suggestion-item:hover { background: #334155; }
+.suggestion-item .s-city { font-weight: 500; }
+.suggestion-item .s-country { color: #64748b; font-size: 11px; }
+
+/* Buttons */
+.btn {
+  width: 100%; padding: 12px; border: none; border-radius: 8px;
+  font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: white; }
+.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(14,165,233,0.3); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+.btn-secondary { background: #334155; color: #e2e8f0; margin-top: 8px; }
+.btn-secondary:hover { background: #475569; }
+
+/* Results */
+.result-section { display: none; }
+.result-section.show { display: block; }
+.day-card {
+  background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+  margin-bottom: 10px; overflow: hidden; transition: border-color 0.2s;
+}
+.day-card:hover { border-color: #475569; }
+.day-header {
+  padding: 12px 14px; display: flex; align-items: center; gap: 10px;
+  cursor: pointer; user-select: none;
+}
+.day-header .day-num {
+  width: 28px; height: 28px; border-radius: 50%; display: flex;
+  align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+}
+.day-header .day-title { flex: 1; font-weight: 600; font-size: 14px; }
+.day-header .day-count { font-size: 12px; color: #64748b; }
+.day-header .toggle { color: #64748b; transition: transform 0.2s; }
+.day-header .toggle.open { transform: rotate(180deg); }
+.day-stops { padding: 0 14px 12px; display: none; }
+.day-stops.show { display: block; }
+.stop-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 0;
+  border-top: 1px solid #1e293b;
+}
+.stop-item:first-child { border-top: none; }
+.stop-time { font-size: 12px; color: #38bdf8; font-weight: 600; min-width: 42px; padding-top: 2px; }
+.stop-info { flex: 1; }
+.stop-name { font-size: 13px; font-weight: 500; }
+.stop-coords { font-size: 11px; color: #64748b; margin-top: 2px; }
+.stop-duration { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.stop-travel { font-size: 11px; color: #64748b; padding: 4px 0 4px 52px; }
+.stop-travel .travel-icon { margin-right: 4px; }
+
+/* Stats */
+.stats-bar {
+  padding: 12px 16px; background: #0f172a; border-top: 1px solid #334155;
+  display: flex; gap: 16px; font-size: 12px; color: #94a3b8;
+}
+.stat-item { display: flex; align-items: center; gap: 4px; }
+.stat-item .stat-val { color: #e2e8f0; font-weight: 600; }
+
+/* Map */
+#map { flex: 1; height: 100%; }
+
+/* Loading */
+.loading { display: none; text-align: center; padding: 20px; }
+.loading.show { display: block; }
+.spinner {
+  width: 32px; height: 32px; border: 3px solid #334155; border-top-color: #38bdf8;
+  border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 10px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { font-size: 13px; color: #94a3b8; }
+
+/* Colors for days */
+.day-colors { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.day-color-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.day-color-dot.active { border-color: white; }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .main { flex-direction: column-reverse; }
+  .sidebar { width: 100%; min-width: auto; max-height: 50vh; border-right: none; border-top: 1px solid #334155; }
+  #map { height: 50vh; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🌍 <span>Travel</span> Route Planner</h1>
+    <div class="subtitle">Планируй маршруты по городам мира</div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="sidebar">
+    <div class="sidebar-content">
+      <!-- Days -->
+      <div class="section">
+        <div class="section-title"><span class="icon">📅</span> Параметры поездки</div>
+        <div class="days-row">
+          <div>
+            <label for="numDays">Количество дней</label>
+            <input type="number" id="numDays" min="1" max="30" value="3" placeholder="3">
+          </div>
+          <div>
+            <label for="startHour">Начало дня</label>
+            <select id="startHour">
+              <option value="6">06:00</option>
+              <option value="7">07:00</option>
+              <option value="8" selected>08:00</option>
+              <option value="9">09:00</option>
+              <option value="10">10:00</option>
+            </select>
+          </div>
+          <div>
+            <label for="endHour">Конец дня</label>
+            <select id="endHour">
+              <option value="18">18:00</option>
+              <option value="19">19:00</option>
+              <option value="20" selected>20:00</option>
+              <option value="21">21:00</option>
+              <option value="22">22:00</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Places -->
+      <div class="section">
+        <div class="section-title"><span class="icon">📍</span> Места для посещения</div>
+        <div class="place-input-wrap">
+          <input type="text" id="placeInput" placeholder="Введите город или достопримечательность..." autocomplete="off">
+          <div class="suggestions" id="suggestions"></div>
+        </div>
+        <div class="places-list" id="placesList"></div>
+        <div style="margin-top: 8px; font-size: 11px; color: #64748b;">
+          Добавьте минимум 2 места. Можно вводить города, музеи, площади и т.д.
+        </div>
+      </div>
+
+      <!-- Action -->
+      <button class="btn btn-primary" id="planBtn" disabled>
+        🗺️ Составить маршрут
+      </button>
+      <button class="btn btn-secondary" id="clearBtn" style="display:none;">
+        🔄 Новый маршрут
+      </button>
+
+      <!-- Loading -->
+      <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <div class="loading-text" id="loadingText">Ищу места на карте...</div>
+      </div>
+
+      <!-- Results -->
+      <div class="result-section" id="resultSection">
+        <div class="section" style="margin-top: 16px;">
+          <div class="section-title"><span class="icon">🗓️</span> Маршрут по дням</div>
+          <div id="daysContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats-bar" id="statsBar" style="display:none;">
+      <div class="stat-item">📍 <span class="stat-val" id="statPlaces">0</span> мест</div>
+      <div class="stat-item">📅 <span class="stat-val" id="statDays">0</span> дней</div>
+      <div class="stat-item">🚶 <span class="stat-val" id="statDist">0</span> км</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+</div>
+
+<script>
+// ============ CONFIG ============
+const DAY_COLORS = [
+  '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#8b5cf6',
+  '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#a855f7',
+  '#eab308', '#10b981', '#6366f1', '#f43f5e', '#0ea5e9',
+  '#84cc16', '#d946ef', '#fb923c', '#2dd4bf', '#c084fc'
+];
+
+const VISIT_DURATION_MIN = 60; // default visit time in minutes
+const AVG_SPEED_KMH = 40; // average city travel speed
+
+// ============ STATE ============
+let places = []; // { name, displayName, lat, lon, country }
+let plan = null; // { days: [{ stops: [{place, arriveTime, departTime, duration}] }] }
+let markers = [];
+let routeLines = [];
+
+// ============ MAP ============
+const map = L.map('map', {
+  zoomControl: false
+}).setView([48, 15], 4);
+
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+  maxZoom: 19
+}).addTo(map);
+
+// ============ DOM ============
+const placeInput = document.getElementById('placeInput');
+const suggestions = document.getElementById('suggestions');
+const placesList = document.getElementById('placesList');
+const planBtn = document.getElementById('planBtn');
+const clearBtn = document.getElementById('clearBtn');
+const loading = document.getElementById('loading');
+const loadingText = document.getElementById('loadingText');
+const resultSection = document.getElementById('resultSection');
+const daysContainer = document.getElementById('daysContainer');
+const statsBar = document.getElementById('statsBar');
+
+// ============ GEOCODING ============
+let searchTimeout = null;
+let lastQuery = '';
+
+placeInput.addEventListener('input', () => {
+  const q = placeInput.value.trim();
+  if (q.length < 2) { suggestions.classList.remove('show'); return; }
+  if (q === lastQuery) return;
+  lastQuery = q;
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(() => searchPlaces(q), 300);
+});
+
+placeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const first = suggestions.querySelector('.suggestion-item');
+    if (first) first.click();
+  }
+  if (e.key === 'Escape') suggestions.classList.remove('show');
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.place-input-wrap')) suggestions.classList.remove('show');
+});
+
+async function searchPlaces(q) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=6&addressdetails=1`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'ru,en' } });
+    const data = await res.json();
+    showSuggestions(data);
+  } catch (err) {
+    console.error('Geocoding error:', err);
+  }
+}
+
+function showSuggestions(results) {
+  if (!results.length) { suggestions.classList.remove('show'); return; }
+  suggestions.innerHTML = results.map(r => {
+    const city = r.address?.city || r.address?.town || r.address?.village || r.address?.municipality || r.address?.county || '';
+    const country = r.address?.country || '';
+    const state = r.address?.state || '';
+    const parts = [city, state, country].filter(Boolean);
+    const shortName = city || r.display_name.split(',')[0];
+    return `<div class="suggestion-item" data-lat="${r.lat}" data-lon="${r.lon}" data-name="${shortName}" data-display="${parts.join(', ')}" data-country="${country}">
+      <div class="s-city">${shortName}</div>
+      <div class="s-country">${parts.join(', ')}</div>
+    </div>`;
+  }).join('');
+  suggestions.classList.add('show');
+
+  suggestions.querySelectorAll('.suggestion-item').forEach(el => {
+    el.addEventListener('click', () => addPlace(el));
+  });
+}
+
+// ============ PLACES MANAGEMENT ============
+function addPlace(el) {
+  const name = el.dataset.name;
+  const lat = parseFloat(el.dataset.lat);
+  const lon = parseFloat(el.dataset.lon);
+  const displayName = el.dataset.display;
+  const country = el.dataset.country;
+
+  // duplicate check
+  if (places.some(p => Math.abs(p.lat - lat) < 0.01 && Math.abs(p.lon - lon) < 0.01)) {
+    placeInput.value = '';
+    suggestions.classList.remove('show');
+    return;
+  }
+
+  places.push({ name, displayName, lat, lon, country });
+  lastQuery = '';
+  placeInput.value = '';
+  suggestions.classList.remove('show');
+  renderPlaces();
+  updateBtn();
+  addTempMarker(places.length - 1);
+}
+
+function removePlace(idx) {
+  places.splice(idx, 1);
+  renderPlaces();
+  updateBtn();
+  clearMap();
+  places.forEach((_, i) => addTempMarker(i));
+}
+
+function renderPlaces() {
+  placesList.innerHTML = places.map((p, i) => `
+    <div class="place-tag">
+      <div class="dot" style="background: ${DAY_COLORS[i % DAY_COLORS.length]}"></div>
+      <div class="name">${p.name}<span style="color:#64748b;font-size:11px;margin-left:4px">${p.country}</span></div>
+      <span class="remove" onclick="removePlace(${i})">×</span>
+    </div>
+  `).join('');
+}
+
+function updateBtn() {
+  planBtn.disabled = places.length < 2;
+}
+
+function addTempMarker(i) {
+  const p = places[i];
+  const color = DAY_COLORS[i % DAY_COLORS.length];
+  const marker = L.circleMarker([p.lat, p.lon], {
+    radius: 8, fillColor: color, color: '#fff', weight: 2, fillOpacity: 0.9
+  }).addTo(map).bindPopup(`<b>${p.name}</b><br>${p.displayName}`);
+  markers.push(marker);
+}
+
+function clearMap() {
+  markers.forEach(m => map.removeLayer(m));
+  routeLines.forEach(l => map.removeLayer(l));
+  markers = [];
+  routeLines = [];
+}
+
+// ============ ROUTE PLANNING ============
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function totalDist(path) {
+  let d = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    d += haversine(path[i].lat, path[i].lon, path[i+1].lat, path[i+1].lon);
+  }
+  return d;
+}
+
+// Nearest-neighbor + 2-opt improvement
+function optimizeDayRoute(dayPlaces) {
+  if (dayPlaces.length <= 2) return [...dayPlaces];
+
+  // nearest neighbor from first
+  let route = [dayPlaces[0]];
+  let remaining = dayPlaces.slice(1);
+  while (remaining.length) {
+    const last = route[route.length - 1];
+    let bestIdx = 0, bestDist = Infinity;
+    remaining.forEach((p, i) => {
+      const d = haversine(last.lat, last.lon, p.lat, p.lon);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    });
+    route.push(remaining.splice(bestIdx, 1)[0]);
+  }
+
+  // 2-opt
+  let improved = true;
+  while (improved) {
+    improved = false;
+    for (let i = 1; i < route.length - 1; i++) {
+      for (let j = i + 1; j < route.length; j++) {
+        const before = haversine(route[i-1].lat, route[i-1].lon, route[i].lat, route[i].lon)
+          + (j+1 < route.length ? haversine(route[j].lat, route[j].lon, route[j+1].lat, route[j+1].lon) : 0);
+        const newRoute = [...route.slice(0, i), ...route.slice(i, j+1).reverse(), ...route.slice(j+1)];
+        const after = haversine(newRoute[i-1].lat, newRoute[i-1].lon, newRoute[i].lat, newRoute[i].lon)
+          + (j+1 < newRoute.length ? haversine(newRoute[j].lat, newRoute[j].lon, newRoute[j+1].lat, newRoute[j+1].lon) : 0);
+        if (after < before - 0.01) { route = newRoute; improved = true; }
+      }
+    }
+  }
+  return route;
+}
+
+// Greedy day assignment: distribute places across days minimizing total travel
+function assignToDays() {
+  const numDays = parseInt(document.getElementById('numDays').value) || 3;
+  const startHour = parseInt(document.getElementById('startHour').value);
+  const endHour = parseInt(document.getElementById('endHour').value);
+  const dayMinutes = (endHour - startHour) * 60;
+
+  if (places.length <= numDays) {
+    // One place per day (or less)
+    return places.map((p, i) => ({
+      stops: [{
+        place: p,
+        arriveHour: startHour,
+        arriveMin: 0,
+        departHour: Math.min(endHour, startHour + 3),
+        departMin: 0,
+        duration: 180,
+        travelFromPrev: null
+      }]
+    }));
+  }
+
+  // Cluster places by geographic proximity using simple greedy with time budget
+  // Sort by latitude to group geographically
+  const sorted = [...places].sort((a, b) => a.lon - b.lon);
+
+  // Split into roughly equal groups, then optimize each day
+  const perDay = Math.ceil(sorted.length / numDays);
+  const rawDays = [];
+  for (let i = 0; i < numDays; i++) {
+    rawDays.push(sorted.slice(i * perDay, (i + 1) * perDay));
+  }
+
+  const days = [];
+  let totalKm = 0;
+
+  for (let d = 0; d < numDays; d++) {
+    const dayPlaces = rawDays[d];
+    if (!dayPlaces.length) continue;
+
+    const optimized = optimizeDayRoute(dayPlaces);
+    const stops = [];
+    let currentTime = startHour * 60; // minutes from midnight
+
+    for (let i = 0; i < optimized.length; i++) {
+      const p = optimized[i];
+      let travelTime = 0;
+      let travelDist = 0;
+
+      if (i > 0) {
+        travelDist = haversine(optimized[i-1].lat, optimized[i-1].lon, p.lat, p.lon);
+        travelTime = Math.round((travelDist / AVG_SPEED_KMH) * 60);
+        totalKm += travelDist;
+      }
+
+      currentTime += travelTime;
+      const arriveH = Math.floor(currentTime / 60);
+      const arriveM = currentTime % 60;
+
+      const remainingPlaces = optimized.length - i;
+      const remainingTime = endHour * 60 - currentTime;
+      const timePerPlace = remainingTime / remainingPlaces;
+      const visitDuration = Math.max(45, Math.min(VISIT_DURATION_MIN * 1.5, timePerPlace));
+      const duration = Math.round(visitDuration);
+
+      const departTime = currentTime + duration;
+      const departH = Math.floor(departTime / 60);
+      const departM = departTime % 60;
+
+      stops.push({
+        place: p,
+        arriveHour: arriveH,
+        arriveMin: arriveM,
+        departHour: Math.min(departH, endHour),
+        departMin: departM >= 60 ? 0 : departM,
+        duration,
+        travelFromPrev: i > 0 ? { km: Math.round(travelDist * 10) / 10, min: travelTime } : null
+      });
+
+      currentTime = departTime;
+    }
+
+    days.push({ stops });
+  }
+
+  return days;
+}
+
+// ============ RENDER PLAN ============
+function renderPlan(days) {
+  const numDays = parseInt(document.getElementById('numDays').value) || 3;
+  daysContainer.innerHTML = '';
+
+  let totalKm = 0;
+  let totalPlaces = 0;
+
+  days.forEach((day, di) => {
+    const color = DAY_COLORS[di % DAY_COLORS.length];
+    const dayNum = di + 1;
+    const firstStop = day.stops[0];
+    const lastStop = day.stops[day.stops.length - 1];
+
+    const timeRange = `${fmtTime(firstStop.arriveHour, firstStop.arriveMin)} — ${fmtTime(lastStop.departHour, lastStop.departMin)}`;
+
+    let dayKm = 0;
+    day.stops.forEach(s => { if (s.travelFromPrev) dayKm += s.travelFromPrev.km; });
+    totalKm += dayKm;
+    totalPlaces += day.stops.length;
+
+    const card = document.createElement('div');
+    card.className = 'day-card';
+    card.innerHTML = `
+      <div class="day-header" onclick="toggleDay(this)">
+        <div class="day-num" style="background:${color};color:#fff">${dayNum}</div>
+        <div class="day-title">День ${dayNum}</div>
+        <div class="day-count">${day.stops.length} мест · ${Math.round(dayKm)} км</div>
+        <span class="toggle">▼</span>
+      </div>
+      <div class="day-stops show">
+        ${day.stops.map((s, si) => `
+          ${s.travelFromPrev ? `<div class="stop-travel"><span class="travel-icon">🚗</span> ${s.travelFromPrev.km} км · ~${s.travelFromPrev.min} мин</div>` : ''}
+          <div class="stop-item">
+            <div class="stop-time">${fmtTime(s.arriveHour, s.arriveMin)}</div>
+            <div class="stop-info">
+              <div class="stop-name">${s.place.name}</div>
+              <div class="stop-coords">${s.place.lat.toFixed(4)}, ${s.place.lon.toFixed(4)}</div>
+              <div class="stop-duration">⏱ Примерно ${s.duration} мин на осмотр</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    daysContainer.appendChild(card);
+
+    // Draw route on map
+    drawDayRoute(day.stops, color, dayNum);
+  });
+
+  // Stats
+  document.getElementById('statPlaces').textContent = totalPlaces;
+  document.getElementById('statDays').textContent = days.length;
+  document.getElementById('statDist').textContent = Math.round(totalKm);
+  statsBar.style.display = 'flex';
+
+  // Fit bounds
+  if (markers.length) {
+    const group = new L.featureGroup(markers);
+    map.fitBounds(group.getBounds().pad(0.1));
+  }
+}
+
+function drawDayRoute(stops, color, dayNum) {
+  // Markers with day labels
+  stops.forEach((s, i) => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:28px;height:28px;border-radius:50%;background:${color};
+        border:3px solid #fff;display:flex;align-items:center;justify-content:center;
+        font-size:12px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,0.3);
+      ">${i + 1}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+
+    const m = L.marker([s.place.lat, s.place.lon], { icon })
+      .addTo(map)
+      .bindPopup(`
+        <div style="font-size:13px">
+          <b>${s.place.name}</b><br>
+          <span style="color:#999">День ${dayNum} · ${fmtTime(s.arriveHour, s.arriveMin)}</span><br>
+          <span style="color:#666">${s.place.displayName}</span>
+        </div>
+      `);
+    markers.push(m);
+  });
+
+  // Route polyline
+  const coords = stops.map(s => [s.place.lat, s.place.lon]);
+  if (coords.length >= 2) {
+    const line = L.polyline(coords, {
+      color, weight: 3, opacity: 0.7, dashArray: '8, 8'
+    }).addTo(map);
+    routeLines.push(line);
+  }
+}
+
+function toggleDay(header) {
+  const stops = header.nextElementSibling;
+  const toggle = header.querySelector('.toggle');
+  stops.classList.toggle('show');
+  toggle.classList.toggle('open');
+}
+
+function fmtTime(h, m) {
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+}
+
+// ============ EVENTS ============
+planBtn.addEventListener('click', async () => {
+  planBtn.style.display = 'none';
+  loading.classList.add('show');
+  loadingText.textContent = 'Оптимизирую маршруты по дням...';
+
+  // Small delay for UX
+  await new Promise(r => setTimeout(r, 300));
+
+  clearMap();
+  const days = assignToDays();
+
+  loading.classList.remove('show');
+  clearBtn.style.display = 'flex';
+  resultSection.classList.add('show');
+  renderPlan(days);
+});
+
+clearBtn.addEventListener('click', () => {
+  places = [];
+  plan = null;
+  clearMap();
+  renderPlaces();
+  updateBtn();
+  resultSection.classList.remove('show');
+  statsBar.style.display = 'none';
+  planBtn.style.display = 'flex';
+  clearBtn.style.display = 'none';
+  daysContainer.innerHTML = '';
+  map.setView([48, 15], 4);
+});
+
+// ============ DEMO DATA ============
+// Quick-fill for testing
+window.loadDemo = function() {
+  const demoPlaces = [
+    { name: 'Париж', displayName: 'Париж, Франция', lat: 48.8566, lon: 2.3522, country: 'Франция' },
+    { name: 'Эйфелева башня', displayName: 'Париж, Франция', lat: 48.8584, lon: 2.2945, country: 'Франция' },
+    { name: 'Лувр', displayName: 'Париж, Франция', lat: 48.8606, lon: 2.3376, country: 'Франция' },
+    { name: 'Нотр-Дам', displayName: 'Париж, Франция', lat: 48.8530, lon: 2.3499, country: 'Франция' },
+    { name: 'Монмартр', displayName: 'Париж, Франция', lat: 48.8867, lon: 2.3431, country: 'Франция' },
+    { name: 'Версаль', displayName: 'Версаль, Франция', lat: 48.8049, lon: 2.1204, country: 'Франция' },
+  ];
+  places = demoPlaces;
+  renderPlaces();
+  updateBtn();
+  clearMap();
+  places.forEach((_, i) => addTempMarker(i));
+  document.getElementById('numDays').value = 2;
+};
+</script>
+</body>
+</html>
